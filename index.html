@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>D'JAVITA — Admin Pesanan</title>
+<style>
+:root{--gold:#d4af37;--bg:#101010;--card:#1c1c1c;--muted:#aaa;--green:#35c46a;--red:#e05252}
+*{box-sizing:border-box}
+body{margin:0;font-family:Segoe UI,Tahoma,sans-serif;background:var(--bg);color:#f5f5f5}
+header{background:#161616;border-bottom:1px solid #333;padding:18px 28px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:5}
+.logo{color:var(--gold);font-weight:800;letter-spacing:2px;font-size:20px}
+.admin-label{color:#aaa;font-size:14px}
+.container{max-width:1250px;margin:auto;padding:28px 20px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin-bottom:25px}
+.stat{background:var(--card);border:1px solid #333;border-radius:12px;padding:20px}
+.stat small{color:var(--muted)} .stat b{display:block;font-size:30px;color:var(--gold);margin-top:6px}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+input,select{background:#151515;border:1px solid #444;color:#fff;padding:11px 12px;border-radius:7px}
+.btn{border:0;border-radius:7px;padding:11px 15px;font-weight:700;cursor:pointer}
+.btn-gold{background:var(--gold);color:#000}.btn-red{background:#3a1818;color:#ff9d9d}.btn-gray{background:#292929;color:#fff}
+.orders{display:grid;gap:15px}
+.order{background:var(--card);border:1px solid #333;border-left:4px solid var(--gold);border-radius:12px;padding:20px}
+.order.new{box-shadow:0 0 0 1px rgba(212,175,55,.2)}
+.order-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.order h3{margin:0 0 4px;color:var(--gold)}
+.meta{color:#aaa;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:17px 0}
+.item{background:#131313;border-radius:8px;padding:12px}.item span{display:block;color:#777;font-size:12px;margin-bottom:4px}.item b{font-size:14px}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.badge{padding:6px 10px;border-radius:20px;font-size:12px;font-weight:700}
+.badge-baru{background:#3d3111;color:#ffd95c}.badge-proses{background:#122d3b;color:#69c8ff}.badge-selesai{background:#12301e;color:#67df8d}.badge-batal{background:#351616;color:#ff7777}
+.empty{text-align:center;padding:55px;color:#777;border:1px dashed #444;border-radius:12px}
+#toast{position:fixed;right:20px;bottom:20px;background:#242424;border:1px solid var(--gold);padding:15px 18px;border-radius:9px;display:none;z-index:10}
+@media(max-width:800px){.stats{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}.order-head{flex-direction:column}}
+@media(max-width:450px){.stats{grid-template-columns:1fr}.container{padding:18px 12px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">D'JAVITA ADMIN</div>
+  <div class="admin-label">Dashboard Pesanan • <span id="connection">Menghubungkan...</span></div>
+</header>
+
+<main class="container">
+  <div class="stats">
+    <div class="stat"><small>Total Pesanan</small><b id="total">0</b></div>
+    <div class="stat"><small>Pesanan Baru</small><b id="baru">0</b></div>
+    <div class="stat"><small>Diproses</small><b id="proses">0</b></div>
+    <div class="stat"><small>Selesai</small><b id="selesai">0</b></div>
+  </div>
+
+  <div class="toolbar">
+    <input id="search" placeholder="Cari nama / layanan..." style="min-width:240px">
+    <select id="filter">
+      <option value="Semua">Semua Status</option>
+      <option value="Baru">Baru</option>
+      <option value="Diproses">Diproses</option>
+      <option value="Selesai">Selesai</option>
+      <option value="Batal">Batal</option>
+    </select>
+    <button class="btn btn-gray" id="refresh">↻ Refresh</button>
+  </div>
+
+  <div id="orders" class="orders">
+    <div class="empty">Menunggu data pesanan...</div>
+  </div>
+</main>
+
+<div id="toast">🔔 Pesanan baru masuk!</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.1.0/firebase-app.js";
+import { getDatabase, ref, onValue, update, remove } from "https://www.gstatic.com/firebasejs/12.1.0/firebase-database.js";
+
+// GANTI dengan config Firebase yang SAMA seperti index_connected.html
+const firebaseConfig = {
+  apiKey: "AIzaSyCvc5_aauzVJ9MR89lEIO5qzKON4j8zwkI",
+  authDomain: "d-javita-admin.firebaseapp.com",
+  databaseURL: "https://d-javita-admin-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "d-javita-admin",
+  storageBucket: "d-javita-admin.firebasestorage.app",
+  messagingSenderId: "687832181406",
+  appId: "1:687832181406:web:6b222ef6132e20ef86e98f"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+const ordersRef = ref(db, "pesanan");
+
+let data = {};
+let firstLoad = true;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "-").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
+
+function formatTime(ts){
+  if(!ts) return "-";
+  const d = new Date(ts);
+  return d.toLocaleString("id-ID",{dateStyle:"medium",timeStyle:"short"});
+}
+function badge(status){
+  const cls = {"Baru":"badge-baru","Diproses":"badge-proses","Selesai":"badge-selesai","Batal":"badge-batal"}[status] || "badge-baru";
+  return `<span class="badge ${cls}">${esc(status)}</span>`;
+}
+function render(){
+  const q = $("search").value.toLowerCase().trim();
+  const f = $("filter").value;
+  const arr = Object.entries(data)
+    .map(([id,v])=>({id,...v}))
+    .filter(v => (f==="Semua" || (v.status||"Baru")===f))
+    .filter(v => `${v.nama||""} ${v.layanan||""} ${v.telepon||""}`.toLowerCase().includes(q))
+    .sort((a,b)=>(b.dibuatPada||0)-(a.dibuatPada||0));
+
+  $("total").textContent = Object.keys(data).length;
+  $("baru").textContent = Object.values(data).filter(x=>(x.status||"Baru")==="Baru").length;
+  $("proses").textContent = Object.values(data).filter(x=>x.status==="Diproses").length;
+  $("selesai").textContent = Object.values(data).filter(x=>x.status==="Selesai").length;
+
+  if(!arr.length){
+    $("orders").innerHTML = `<div class="empty">Belum ada pesanan yang cocok.</div>`;
+    return;
+  }
+
+  $("orders").innerHTML = arr.map(v=>`
+    <article class="order ${v.status==="Baru"?"new":""}">
+      <div class="order-head">
+        <div>
+          <h3>${esc(v.nama)}</h3>
+          <div class="meta">${esc(v.jenis)} • ${formatTime(v.dibuatPada)}</div>
+        </div>
+        ${badge(v.status||"Baru")}
+      </div>
+      <div class="grid">
+        <div class="item"><span>Layanan</span><b>${esc(v.layanan)}</b></div>
+        <div class="item"><span>Tanggal</span><b>${esc(v.tanggal)}</b></div>
+        <div class="item"><span>Jam</span><b>${esc(v.jam || "-")}</b></div>
+        <div class="item"><span>Durasi</span><b>${esc(v.durasi || "-")}</b></div>
+        <div class="item"><span>Total</span><b>${esc(v.total)}</b></div>
+        <div class="item"><span>WhatsApp</span><b>${esc(v.telepon || "-")}</b></div>
+      </div>
+      <div class="actions">
+        <button class="btn btn-gold" onclick="ubahStatus('${v.id}','Diproses')">Proses</button>
+        <button class="btn btn-gray" onclick="ubahStatus('${v.id}','Selesai')">Selesai</button>
+        <button class="btn btn-red" onclick="ubahStatus('${v.id}','Batal')">Batal</button>
+        <button class="btn btn-gray" onclick="hapusPesanan('${v.id}')">Hapus</button>
+      </div>
+    </article>
+  `).join("");
+}
+
+window.ubahStatus = async (id,status) => {
+  await update(ref(db,"pesanan/"+id), {status});
+};
+window.hapusPesanan = async id => {
+  if(confirm("Hapus pesanan ini dari database?")) await remove(ref(db,"pesanan/"+id));
+};
+
+onValue(ordersRef, snapshot => {
+  const oldCount = Object.keys(data).length;
+  data = snapshot.val() || {};
+  $("connection").textContent = "Terhubung";
+  render();
+  if(!firstLoad && Object.keys(data).length > oldCount){
+    $("toast").style.display="block";
+    setTimeout(()=>$("toast").style.display="none",3000);
+  }
+  firstLoad=false;
+}, error => {
+  console.error(error);
+  $("connection").textContent = "Gagal terhubung";
+});
+
+$("search").addEventListener("input",render);
+$("filter").addEventListener("change",render);
+$("refresh").addEventListener("click",render);
+</script>
+</body>
+</html>
